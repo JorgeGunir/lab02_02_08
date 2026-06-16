@@ -1,0 +1,265 @@
+---
+title: "Análisis de la serie temporal nottem"
+author: "Jorge García"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    number_sections: false
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 9,
+  fig.height = 5
+)
+```
+
+## 1. Carga y exploración inicial de datos
+
+En este proyecto se analiza la serie temporal `nottem`, incluida en R. Esta serie contiene temperaturas medias mensuales en Nottingham entre 1920 y 1939.
+
+```{r carga-datos}
+# Cargar el dataset incluido en R
+data("nottem")
+
+# Inspeccionar la estructura de la serie
+print(class(nottem))
+print(start(nottem))
+print(end(nottem))
+print(frequency(nottem))
+print(summary(nottem))
+
+# Comprobar número de observaciones
+print(length(nottem))
+```
+
+La serie `nottem` es un objeto de tipo `ts`, es decir, una serie temporal. Tiene frecuencia 12 porque los datos son mensuales.
+
+```{r grafica-inicial}
+# Gráfica inicial de la serie temporal
+plot(
+  nottem,
+  main = "Temperaturas mensuales en Nottingham (1920-1939)",
+  xlab = "Año",
+  ylab = "Temperatura",
+  col = "blue",
+  lwd = 2
+)
+grid()
+```
+
+En la gráfica inicial se observa un patrón repetitivo anual. Las temperaturas suben en los meses cálidos y bajan en los meses fríos, por lo que la serie presenta una estacionalidad clara.
+
+## 2. Descomposición de la serie temporal
+
+Para estudiar mejor la serie, se realiza una descomposición en tres componentes: tendencia, estacionalidad y componente aleatoria.
+
+```{r descomposicion}
+# Descomposición clásica de la serie temporal
+descomp_nottem <- decompose(nottem, type = "additive")
+
+# Visualizar la descomposición
+plot(descomp_nottem)
+```
+
+La descomposición permite observar que la serie tiene una estacionalidad muy marcada. El componente estacional se repite cada año, lo cual es lógico porque se trata de temperaturas mensuales.
+
+La tendencia no muestra un crecimiento o descenso fuerte durante todo el periodo. Más bien, las temperaturas oscilan alrededor de un nivel relativamente estable.
+
+## 3. Análisis exploratorio adicional
+
+```{r preparar-dataframe}
+# Crear un data frame con la serie temporal para analizarla mejor
+nottem_df <- data.frame(
+  fecha = seq(as.Date("1920-01-01"), by = "month", length.out = length(nottem)),
+  temperatura = as.numeric(nottem)
+)
+
+nottem_df$mes <- factor(
+  format(nottem_df$fecha, "%m"),
+  levels = sprintf("%02d", 1:12),
+  labels = c("Ene", "Feb", "Mar", "Abr", "May", "Jun",
+             "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+)
+
+head(nottem_df)
+```
+
+```{r boxplot-meses}
+# Boxplot por mes
+boxplot(
+  temperatura ~ mes,
+  data = nottem_df,
+  main = "Distribución de temperaturas por mes",
+  xlab = "Mes",
+  ylab = "Temperatura",
+  col = "lightblue"
+)
+```
+
+El boxplot por mes confirma el patrón estacional. Los meses de verano presentan temperaturas más altas y los meses de invierno temperaturas más bajas.
+
+## 4. Análisis de estacionariedad
+
+Una serie temporal es estacionaria cuando sus propiedades principales, como la media y la varianza, se mantienen relativamente constantes en el tiempo.
+
+Para analizar la estacionariedad se utilizan gráficos ACF, gráficos PACF y la prueba de Dickey-Fuller aumentada.
+
+```{r acf-pacf-original}
+# ACF y PACF de la serie original
+acf(
+  nottem,
+  main = "ACF de la serie original"
+)
+
+pacf(
+  nottem,
+  main = "PACF de la serie original"
+)
+```
+
+En los gráficos ACF y PACF se observa autocorrelación, especialmente asociada al patrón estacional. Esto indica que los valores de la serie están relacionados con valores anteriores.
+
+```{r dickey-fuller-original}
+# Instalar y cargar el paquete tseries si no está disponible
+if (!requireNamespace("tseries", quietly = TRUE)) {
+  install.packages("tseries", repos = "https://cloud.r-project.org")
+}
+library(tseries)
+
+# Prueba de Dickey-Fuller aumentada
+adf_original <- adf.test(nottem)
+print(adf_original)
+```
+
+La prueba de Dickey-Fuller plantea estas hipótesis:
+
+- Hipótesis nula: la serie no es estacionaria.
+- Hipótesis alternativa: la serie es estacionaria.
+
+Si el p-valor es menor que 0.05, se rechaza la hipótesis nula y se considera que la serie es estacionaria.
+
+## 5. Transformación de la serie
+
+Aunque la serie no presenta una tendencia fuerte, sí tiene una estacionalidad clara. Por ello se aplica una diferenciación estacional con periodo 12 para reducir ese efecto.
+
+```{r diferenciacion}
+# Diferenciación estacional
+nottem_diff <- diff(nottem, lag = 12)
+
+# Graficar la serie diferenciada
+plot(
+  nottem_diff,
+  main = "Serie nottem con diferenciación estacional",
+  xlab = "Año",
+  ylab = "Diferencia estacional de temperatura",
+  col = "darkgreen",
+  lwd = 2
+)
+grid()
+```
+
+La diferenciación estacional compara cada mes con el mismo mes del año anterior. Esto ayuda a eliminar parte del patrón repetitivo anual.
+
+```{r acf-pacf-diff}
+# ACF y PACF de la serie diferenciada
+acf(
+  nottem_diff,
+  main = "ACF de la serie diferenciada"
+)
+
+pacf(
+  nottem_diff,
+  main = "PACF de la serie diferenciada"
+)
+```
+
+```{r dickey-fuller-diff}
+# Prueba de Dickey-Fuller sobre la serie diferenciada
+adf_diff <- adf.test(nottem_diff)
+print(adf_diff)
+```
+
+Tras aplicar la diferenciación estacional, la serie debería presentar un comportamiento más estacionario. Si el p-valor de la prueba de Dickey-Fuller es menor que 0.05, se puede considerar que la transformación ha mejorado la estacionariedad.
+
+## 6. Detección de valores atípicos
+
+Para detectar valores atípicos se utiliza el criterio del rango intercuartílico, también conocido como método IQR.
+
+```{r outliers}
+# Calcular cuartiles e IQR
+Q1 <- quantile(nottem_df$temperatura, 0.25)
+Q3 <- quantile(nottem_df$temperatura, 0.75)
+IQR_valor <- IQR(nottem_df$temperatura)
+
+limite_inferior <- Q1 - 1.5 * IQR_valor
+limite_superior <- Q3 + 1.5 * IQR_valor
+
+# Identificar outliers
+nottem_df$outlier <- nottem_df$temperatura < limite_inferior |
+                     nottem_df$temperatura > limite_superior
+
+# Mostrar posibles outliers
+outliers_nottem <- nottem_df[nottem_df$outlier == TRUE, ]
+print(outliers_nottem)
+```
+
+```{r boxplot-outliers}
+# Boxplot general para visualizar outliers
+boxplot(
+  nottem_df$temperatura,
+  main = "Boxplot de temperaturas mensuales",
+  ylab = "Temperatura",
+  col = "orange"
+)
+```
+
+```{r grafica-outliers}
+# Visualizar la serie y marcar outliers
+plot(
+  nottem_df$fecha,
+  nottem_df$temperatura,
+  type = "l",
+  main = "Valores atípicos en la serie nottem",
+  xlab = "Fecha",
+  ylab = "Temperatura",
+  col = "blue",
+  lwd = 2
+)
+
+points(
+  nottem_df$fecha[nottem_df$outlier],
+  nottem_df$temperatura[nottem_df$outlier],
+  col = "red",
+  pch = 19,
+  cex = 1.3
+)
+
+legend(
+  "topright",
+  legend = c("Serie temporal", "Posibles outliers"),
+  col = c("blue", "red"),
+  lty = c(1, NA),
+  pch = c(NA, 19),
+  bty = "n"
+)
+grid()
+```
+
+Los valores atípicos detectados representan meses con temperaturas especialmente altas o bajas respecto al conjunto de la serie. En una serie de temperaturas, estos valores pueden deberse a meses anormalmente cálidos o fríos.
+
+## 7. Conclusiones
+
+El análisis de la serie `nottem` permite concluir que contiene temperaturas mensuales de Nottingham entre 1920 y 1939. La gráfica inicial muestra un patrón estacional muy claro, con temperaturas más altas en verano y más bajas en invierno.
+
+La descomposición confirma la presencia de estacionalidad anual. La tendencia general no parece tener un aumento o descenso fuerte, sino que la serie se mantiene relativamente estable a lo largo del tiempo.
+
+Los gráficos ACF y PACF muestran autocorrelación, especialmente relacionada con la estacionalidad. La prueba de Dickey-Fuller permite evaluar formalmente si la serie es estacionaria.
+
+Como la serie presenta estacionalidad, se aplica una diferenciación estacional con lag 12. Después de esta transformación, la serie queda más estabilizada y se vuelve más adecuada para futuros modelos de series temporales.
+
+Finalmente, se identifican posibles valores atípicos mediante el método IQR y se visualizan en la serie temporal. Estos valores pueden representar meses con temperaturas inusualmente altas o bajas.
